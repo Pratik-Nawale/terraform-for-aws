@@ -1,0 +1,147 @@
+# =============================================================================
+# Terraform Apply Workflow (Manual)
+# =============================================================================
+# STATUS: DISABLED (all jobs have `if: false`)
+# This file is kept for educational/reference purposes. To enable it in your
+# own fork, simply remove the `if: false` lines from each job.
+# =============================================================================
+#
+# Trigger: Manual only (workflow_dispatch)
+#
+# What it does:
+#   1. Runs terraform plan and saves the plan file as an artifact
+#   2. Runs terraform apply using that exact plan file
+#
+# Why manual?
+#   Infrastructure changes should be intentional. This workflow requires you
+#   to explicitly click "Run workflow" in the GitHub Actions UI. This prevents
+#   accidental infrastructure modifications from automated triggers.
+#
+# Why two jobs?
+#   The plan is saved as an artifact and downloaded by the apply job. This
+#   ensures you apply EXACTLY what was planned — nothing more, nothing less.
+#   It also creates an audit trail of what was planned vs. applied.
+#
+# Why not use GitHub Environments with required reviewers?
+#   GitHub Environments with required reviewers requires GitHub Pro for private
+#   repos. Since this is designed for personal accounts (which may be free),
+#   we use workflow_dispatch as the gate instead.
+#
+# Required GitHub Secrets:
+#   AWS_APPLY_ROLE_ARN — ARN of the IAM role for applying (scoped write)
+#
+# Required GitHub Variables:
+#   DOCKERHUB_USERNAME       — Docker Hub username
+#   TF_VAR_github_repo       — GitHub repo name
+#   TF_VAR_state_bucket_name — S3 bucket name for Terraform state
+# =============================================================================
+
+name: Terraform — Apply (Manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "apply" to confirm you want to modify infrastructure'
+        required: true
+        type: string
+
+# Only one apply at a time — prevent concurrent infrastructure modifications
+concurrency:
+  group: terraform-apply
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write        # Required for OIDC authentication with AWS
+
+jobs:
+  # ===========================================================================
+  # Job 1: Plan — generate and save the execution plan
+  # ===========================================================================
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+
+    # Safety check: require explicit confirmation
+    # DISABLED: This is a reference/demo repository.
+    # Original condition: github.event.inputs.confirm == 'apply'
+    if: false
+
+    container:
+      image: ${{ vars.DOCKERHUB_USERNAME }}/terraform-aws-toolbox:latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Configure AWS credentials (Apply role)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_APPLY_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Terraform Init
+        working-directory: terraform-environments
+        run: terraform init
+
+      - name: Terraform Plan
+        working-directory: terraform-environments
+        env:
+          TF_VAR_github_repo: ${{ vars.TF_VAR_github_repo }}
+          TF_VAR_state_bucket_name: ${{ vars.TF_VAR_state_bucket_name }}
+        run: |
+          terraform plan -no-color -input=false -out=tfplan
+
+          # Also save human-readable plan for the logs
+          terraform show -no-color tfplan > plan_output.txt
+          cat plan_output.txt
+
+      # Save the plan file so the apply job uses the exact same plan
+      - name: Upload Plan Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: terraform-plan
+          path: |
+            terraform-environments/tfplan
+            terraform-environments/plan_output.txt
+          retention-days: 1
+
+  # ===========================================================================
+  # Job 2: Apply — execute the saved plan
+  # ===========================================================================
+  apply:
+    name: Apply
+    # DISABLED: This is a reference/demo repository. Remove this line to enable.
+    if: false
+    runs-on: ubuntu-latest
+    needs: plan
+
+    container:
+      image: ${{ vars.DOCKERHUB_USERNAME }}/terraform-aws-toolbox:latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Configure AWS credentials (Apply role)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_APPLY_ROLE_ARN }}
+          aws-region: us-east-1
+
+      # Download the exact plan file from the plan job
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: terraform-plan
+          path: terraform-environments
+
+      - name: Terraform Init
+        working-directory: terraform-environments
+        run: terraform init
+
+      # Apply the saved plan — this makes exactly the changes that were planned
+      - name: Terraform Apply
+        working-directory: terraform-environments
+        run: terraform apply -no-color -input=false tfplan

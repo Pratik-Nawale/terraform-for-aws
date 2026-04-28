@@ -1,0 +1,47 @@
+# =============================================================================
+# Dependabot Configuration
+# =============================================================================
+# Keeps GitHub Actions and Docker dependencies up to date automatically.
+# Groups related updates into single PRs to reduce noise.
+#
+# NOTE: This file is named .example so it won't run in this demo repository.
+# To enable Dependabot in your own repo, rename this file to: dependabot.yml
+#
+# Docs: https://docs.github.com/en/code-security/dependabot/dependabot-version-updates
+# =============================================================================
+
+version: 2
+updates:
+  # ---------------------------------------------------------------------------
+  # GitHub Actions — keep action versions current
+  # ---------------------------------------------------------------------------
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels:
+      - "dependencies"
+      - "ci"
+    groups:
+      # Group all GitHub Actions updates into a single PR
+      github-actions:
+        patterns:
+          - "*"
+
+  # ---------------------------------------------------------------------------
+  # Docker — keep base image versions current
+  # ---------------------------------------------------------------------------
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels:
+      - "dependencies"
+      - "docker"
+    groups:
+      # Group all Docker base image updates into a single PR
+      docker-dependencies:
+        patterns:
+          - "*"

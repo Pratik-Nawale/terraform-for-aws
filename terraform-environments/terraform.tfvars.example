@@ -1,0 +1,28 @@
+# =============================================================================
+# Terraform Variables — Example Configuration
+# =============================================================================
+# Copy this file to terraform.tfvars and fill in your values:
+#   cp terraform.tfvars.example terraform.tfvars
+#
+# IMPORTANT: terraform.tfvars is in .gitignore — it will NOT be committed.
+# This is intentional because it may contain environment-specific values.
+# =============================================================================
+
+# AWS region where all resources will be created.
+# Tip: Choose the region closest to you for lower latency.
+aws_region = "us-east-1"
+
+# Globally unique name for the S3 bucket that stores Terraform state.
+# Tip: Include random characters to ensure uniqueness (e.g., tf-state-demo-a1b2c).
+state_bucket_name = "tf-state-demo-xxxxx"
+
+# Your GitHub repository in "owner/repo" format.
+# This is used in IAM trust policies to restrict OIDC access.
+github_repo = "YOUR_GITHUB_USERNAME/terraform-for-aws"
+
+# Environment name — used for resource tagging.
+environment = "dev"
+
+# EC2 instance type for the demo instance.
+# t2.micro is Free Tier eligible (750 hours/month for 12 months).
+demo_instance_type = "t2.micro"

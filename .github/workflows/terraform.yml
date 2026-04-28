@@ -1,0 +1,202 @@
+# =============================================================================
+# Terraform Validate & Plan Workflow
+# =============================================================================
+# STATUS: DISABLED (all jobs have `if: false`)
+# This file is kept for educational/reference purposes. To enable it in your
+# own fork, simply remove the `if: false` lines from each job.
+# =============================================================================
+#
+# Triggers:
+#   - Pull requests targeting master (terraform files changed)
+#   - Push to master (terraform files changed)
+#
+# What it does:
+#   1. Validates Terraform configuration (fmt, validate, tflint)
+#   2. Runs terraform plan (shows what WOULD change)
+#   3. Posts plan output as a PR comment (with account IDs sanitized)
+#
+# Why separate from apply?
+#   This workflow is READ-ONLY. It uses the "plan" IAM role which has no
+#   write permissions. This is a security best practice — even if this
+#   workflow is compromised, it cannot modify your infrastructure.
+#
+# Required GitHub Secrets:
+#   AWS_PLAN_ROLE_ARN — ARN of the IAM role for planning (read-only)
+#
+# Required GitHub Variables:
+#   DOCKERHUB_USERNAME   — Docker Hub username (for pulling the toolbox image)
+#   TF_VAR_github_repo   — GitHub repo name (e.g., "your-username/terraform-for-aws")
+#   TF_VAR_state_bucket_name — S3 bucket name for Terraform state
+# =============================================================================
+
+name: Terraform — Validate & Plan
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - "terraform-environments/**"
+      - "terraform-modules/**"
+
+  push:
+    branches: [master]
+    paths:
+      - "terraform-environments/**"
+      - "terraform-modules/**"
+
+  # Allow manual trigger for debugging
+  workflow_dispatch:
+
+# Cancel in-progress runs for the same PR/branch
+concurrency:
+  group: terraform-plan-${{ github.ref }}
+  cancel-in-progress: true
+
+# Minimum permissions — we only need to read code and write PR comments
+permissions:
+  contents: read
+  pull-requests: write
+  id-token: write        # Required for OIDC authentication with AWS
+
+jobs:
+  # ===========================================================================
+  # Job 1: Validate — syntax, formatting, and linting
+  # ===========================================================================
+  validate:
+    name: Validate
+    # DISABLED: This is a reference/demo repository. Remove this line to enable.
+    if: false
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ vars.DOCKERHUB_USERNAME }}/terraform-aws-toolbox:latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Terraform Format Check
+        working-directory: terraform-environments
+        run: terraform fmt -check -recursive -diff
+
+      - name: Terraform Init (backend disabled for validation)
+        working-directory: terraform-environments
+        run: terraform init -backend=false
+
+      - name: Terraform Validate
+        working-directory: terraform-environments
+        run: terraform validate
+
+      - name: TFLint
+        working-directory: terraform-environments
+        run: |
+          tflint --init
+          tflint --format compact
+
+  # ===========================================================================
+  # Job 2: Plan — show what would change
+  # ===========================================================================
+  plan:
+    name: Plan
+    # DISABLED: This is a reference/demo repository. Remove this line to enable.
+    if: false
+    runs-on: ubuntu-latest
+    needs: validate
+
+    # Run inside our custom toolbox container
+    container:
+      image: ${{ vars.DOCKERHUB_USERNAME }}/terraform-aws-toolbox:latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      # ----- AWS Authentication via OIDC ------------------------------------
+      # This exchanges a GitHub OIDC token for temporary AWS credentials.
+      # No long-lived secrets needed!
+      - name: Configure AWS credentials (Plan role)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_PLAN_ROLE_ARN }}
+          aws-region: us-east-1
+
+      # ----- Terraform Init & Plan ------------------------------------------
+      - name: Terraform Init
+        working-directory: terraform-environments
+        run: terraform init
+
+      - name: Terraform Plan
+        id: plan
+        working-directory: terraform-environments
+        env:
+          TF_VAR_github_repo: ${{ vars.TF_VAR_github_repo }}
+          TF_VAR_state_bucket_name: ${{ vars.TF_VAR_state_bucket_name }}
+        run: |
+          # Run plan and capture output
+          terraform plan -no-color -input=false -out=tfplan 2>&1 | tee plan_output.txt
+
+          # Store the exit code
+          PLAN_EXIT_CODE=${PIPESTATUS[0]}
+
+          # Sanitize the output: replace AWS account IDs (12-digit numbers)
+          # This prevents accidentally leaking your account ID in PR comments
+          sed -i 's/[0-9]\{12\}/***ACCOUNT_ID***/g' plan_output.txt
+
+          echo "exit_code=${PLAN_EXIT_CODE}" >> "$GITHUB_OUTPUT"
+        continue-on-error: true
+
+      # ----- Post Plan to PR Comment ----------------------------------------
+      # Only runs on pull requests — gives reviewers visibility into changes
+      - name: Post Plan to PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const fs = require('fs');
+            const planOutput = fs.readFileSync('terraform-environments/plan_output.txt', 'utf8');
+
+            // Truncate if too long for a GitHub comment (max 65536 chars)
+            const maxLength = 60000;
+            const truncated = planOutput.length > maxLength
+              ? planOutput.substring(0, maxLength) + '\n\n... (truncated)'
+              : planOutput;
+
+            const body = `### Terraform Plan 📋
+
+            \`\`\`
+            ${truncated}
+            \`\`\`
+
+            *Pushed by: @${context.actor}, Action: \`${context.eventName}\`*
+            *⚠️ AWS Account IDs have been sanitized in this output.*`;
+
+            // Find and update existing comment, or create a new one
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+
+            const botComment = comments.find(c =>
+              c.body.includes('### Terraform Plan')
+            );
+
+            if (botComment) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: botComment.id,
+                body: body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body: body,
+              });
+            }
+
+      # ----- Fail if plan failed --------------------------------------------
+      - name: Check Plan Status
+        if: steps.plan.outputs.exit_code != '0'
+        run: exit 1

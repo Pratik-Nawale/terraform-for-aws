@@ -1,0 +1,26 @@
+# Ignore everything not needed for the Docker build
+.git
+.github
+.gitignore
+.dockerignore
+
+# Terraform files (not needed in the tooling image)
+terraform-environments/
+terraform-modules/
+
+# Documentation
+README.md
+LICENSE
+docs/
+
+# State and plan files
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

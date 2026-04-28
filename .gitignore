@@ -1,0 +1,66 @@
+# ============================================================================
+# Terraform
+# ============================================================================
+
+# Local .terraform directories
+**/.terraform/*
+
+# Terraform lock file (committed to repo for reproducibility)
+# .terraform.lock.hcl
+
+# State files (managed remotely via S3 backend)
+*.tfstate
+*.tfstate.*
+
+# Crash log files
+crash.log
+crash.*.log
+
+# Variable override files (may contain secrets)
+*.tfvars
+!terraform.tfvars.example
+
+# Plan output files
+*.tfplan
+plans/
+
+# CLI configuration files
+.terraformrc
+terraform.rc
+
+# ============================================================================
+# Docker
+# ============================================================================
+.docker/
+
+# ============================================================================
+# IDE / Editor
+# ============================================================================
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ============================================================================
+# OS
+# ============================================================================
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Desktop.ini
+
+# ============================================================================
+# Secrets / Credentials (safety net)
+# ============================================================================
+*.pem
+*.key
+*.env
+.env.*
+!.env.example
+credentials

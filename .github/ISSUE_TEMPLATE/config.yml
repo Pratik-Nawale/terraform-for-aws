@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or Discussion
+    url: https://github.com/YOUR_GITHUB_USERNAME/terraform-for-aws/discussions
+    about: Ask questions or discuss ideas in GitHub Discussions instead of opening an issue.
